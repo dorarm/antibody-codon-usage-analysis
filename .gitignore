@@ -1,0 +1,12 @@
+__pycache__/
+*.py[codz]
+.ipynb_checkpoints/
+data/
+reports/
+pbs/
+slurm/
+logs/
+*.log
+src/user_config.py
+.vscode/
+.DS_Store

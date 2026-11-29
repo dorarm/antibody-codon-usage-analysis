@@ -1,0 +1,46 @@
+from pathlib import Path
+
+from src import user_config
+
+# Project paths
+PROJECT_DIR = Path(__file__).resolve().parents[1]
+
+NOTEBOOKS_DIR = PROJECT_DIR / "notebooks"
+SCRIPTS_DIR = PROJECT_DIR / "scripts"
+
+DATA_DIR = Path(user_config.DATA_DIR or PROJECT_DIR / "data")
+RAW_DATA_DIR = Path(user_config.RAW_DATA_DIR or DATA_DIR / "raw")
+PROCESSED_DATA_DIR = Path(user_config.PROCESSED_DATA_DIR or DATA_DIR / "processed")
+EXTERNAL_DATA_DIR = Path(user_config.EXTERNAL_DATA_DIR or DATA_DIR / "external")
+
+REPORTS_DIR = PROJECT_DIR / "reports"
+
+# User-specific execution settings
+HPC_PLATFORM = user_config.HPC_PLATFORM
+PBS_QUEUE = user_config.PBS_QUEUE
+SLURM_PARTITION = user_config.SLURM_PARTITION
+SLURM_QOS = user_config.SLURM_QOS
+ENABLE_EMAIL_NOTIFICATIONS = user_config.ENABLE_EMAIL_NOTIFICATIONS
+NOTIFICATION_EMAIL = user_config.NOTIFICATION_EMAIL
+USE_LOCAL_DASK_CLUSTER = user_config.USE_LOCAL_DASK_CLUSTER
+DASK_DASHBOARD_PORT = user_config.DASK_DASHBOARD_PORT
+DASK_CLUSTER_PROFILES = user_config.DASK_CLUSTER_PROFILES
+LOCAL_DASK_N_WORKERS = user_config.LOCAL_DASK_N_WORKERS
+LOCAL_DASK_THREADS_PER_WORKER = user_config.LOCAL_DASK_THREADS_PER_WORKER
+LOCAL_DASK_MEMORY_LIMIT = user_config.LOCAL_DASK_MEMORY_LIMIT
+
+# HPC log directories
+HPC_DIR = PROJECT_DIR / HPC_PLATFORM
+DASK_LOGS_DIR = HPC_DIR / "dask-logs"
+NOTIFIER_LOGS_DIR = HPC_DIR / "notifier-logs"
+
+# Project configuration flags
+DEBUG = False
+USE_LOCAL_OAS_FILES = True
+
+# Sampling and randomization parameters
+NUM_RANDOM_SEEDS_PER_ANALYSIS = 3
+NUM_RANDOMIZATION_REPETITIONS = 100
+NUM_RANDOMIZATION_REPETITIONS_HIGH = 1_000
+NUM_SEQUENCES_PER_SAMPLE = 1_000
+NUM_SEQUENCES_PER_SAMPLE_HIGH = 10_000

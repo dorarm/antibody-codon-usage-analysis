@@ -1,0 +1,34 @@
+on_finish:
+  dotted_path: hooks.on_pipeline_finish
+  data_type: "{{data_type}}"
+  chain: "{{chain}}"
+  species: "{{species}}"
+
+on_failure:
+  dotted_path: hooks.on_pipeline_failure
+  data_type: "{{data_type}}"
+  chain: "{{chain}}"
+  species: "{{species}}"
+
+meta:
+  extract_upstream: False
+
+tasks:
+  - source: paper_figures.py
+    name: paper_figures
+    upstream: []
+    product:
+      nb: reports/paper_figures/notebooks/paper_figures-data_type={{data_type}}-chain={{chain}}-species={{species}}.ipynb
+      figures: reports/paper_figures/figures/paper_figures-data_type={{data_type}}-chain={{chain}}-species={{species}}
+    executor_params:
+      log_output: True
+    params:
+      data_type: "{{data_type}}"
+      chain: "{{chain}}"
+      species: "{{species}}"
+    on_finish: hooks.on_task_finish
+    on_failure:
+      dotted_path: hooks.on_task_failure
+      data_type: "{{data_type}}"
+      chain: "{{chain}}"
+      species: "{{species}}"

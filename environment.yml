@@ -1,0 +1,36 @@
+name: myabs
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11.7
+  - biopython=1.83
+  - bokeh=3.5.2
+  - cairosvg=2.7.1
+  - dask=2024.2.0
+  - dask-jobqueue=0.8.2
+  - distributed=2024.2.0
+  - firefox=131.0
+  - geckodriver=0.35.0
+  - gflags=2.2.2
+  - ipython=8.21.0
+  - jupytext=1.16.1
+  - llvmlite=0.42.0
+  - matplotlib-base=3.8.2
+  - numba=0.59.0
+  - numpy=1.26.4
+  - pandas=2.2.0
+  - pillow=10.2.0
+  - pip=24.0
+  - ploomber=0.23.2
+  - plotly=5.18.0
+  - pyarrow=15.0.0
+  - python-kaleido=0.2.1
+  - requests=2.31.0
+  - scikit-learn=1.4.0
+  - scipy=1.12.0
+  - seaborn=0.13.2
+  - selenium=4.25.0
+  - svgutils=0.3.4
+  - umap-learn=0.5.5
+  - pip:
+      - codon-bias==0.3.1

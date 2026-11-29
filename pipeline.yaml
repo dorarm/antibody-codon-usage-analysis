@@ -1,0 +1,616 @@
+on_finish:
+  dotted_path: hooks.on_pipeline_finish
+  data_type: "{{data_type}}"
+  chain: "{{chain}}"
+  species: "{{species}}"
+
+on_failure:
+  dotted_path: hooks.on_pipeline_failure
+  data_type: "{{data_type}}"
+  chain: "{{chain}}"
+  species: "{{species}}"
+
+executor:
+  dotted_path: ploomber.executors.Parallel
+  processes: 4
+
+meta:
+  extract_upstream: False
+
+tasks:
+  - source: notebooks/1.0-load-antibody-data.py
+    name: 1.0-load-antibody-data
+    upstream: []
+    product:
+      nb: reports/{{data_type}}/notebooks/1.0-load-antibody-data.ipynb
+      df_meta_datasets: reports/{{data_type}}/variables/1.0-load-antibody-data/df_meta_datasets.parquet
+    params:
+      data_type: "{{data_type}}"
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: &task_failure_hook
+      dotted_path: hooks.on_task_failure
+      data_type: "{{data_type}}"
+      chain: "{{chain}}"
+      species: "{{species}}"
+
+  - source: notebooks/1.1-load-genome-data.py
+    name: 1.1-load-[[species]]-genome-data
+    upstream: []
+    product:
+      nb: reports/notebooks/1.1-load-[[species]]-genome-data.ipynb
+      df: reports/variables/1.1-load-[[species]]-genome-data/genome_coding_sequences.parquet
+    grid:
+      species: grid::get_species_grid
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/1.3-load-protein-family-data.py
+    name: 1.3-load-[[species]]-protein-family-[[term_id]]-data
+    upstream: []
+    product:
+      nb: reports/notebooks/1.3-load-[[species]]-protein-family-[[term_id]]-data.ipynb
+      df: reports/variables/1.3-load-[[species]]-protein-family-[[term_id]]-data/protein_coding_sequences.parquet
+    grid:
+      species: grid::get_protein_family_species_grid
+      term_id: grid::get_protein_family_grid
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.0-compute-antibody-codon-counts-for-each-data-unit.py
+    name: 2.0-compute-antibody-codon-counts-for-each-data-unit
+    upstream: 1.0-load-antibody-data
+    product:
+      nb: reports/{{data_type}}/notebooks/2.0-compute-antibody-codon-counts-for-each-data-unit.ipynb
+      df_meta_datasets_with_counts: reports/{{data_type}}/variables/2.0-compute-antibody-codon-counts-for-each-data-unit/antibody_codon_counts_for_each_data_unit.parquet
+    params:
+      data_type: "{{data_type}}"
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.1-filter-antibody-data-units.py
+    name: 2.1-filter-antibody-data-units
+    upstream: 2.0-compute-antibody-codon-counts-for-each-data-unit
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/2.1-filter-antibody-data-units.ipynb
+      df_meta_datasets_with_counts: reports/{{data_type}}/{{chain}}/{{species}}/variables/2.1-filter-antibody-data-units/antibody_codon_counts_for_each_data_unit.parquet
+    params:
+      data_type: "{{data_type}}"
+      chain: "{{chain}}"
+      species: "{{species}}"
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.2-compute-antibody-codon-frequencies.py
+    name: 2.2-compute-antibody-codon-frequencies
+    upstream: 2.1-filter-antibody-data-units
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/2.2-compute-antibody-codon-frequencies.ipynb
+      df_meta_datasets_with_counts: reports/{{data_type}}/{{chain}}/{{species}}/variables/2.2-compute-antibody-codon-frequencies/antibody_meta_datasets_with_counts.parquet
+      df: reports/{{data_type}}/{{chain}}/{{species}}/variables/2.2-compute-antibody-codon-frequencies/antibody_codon_frequencies.parquet
+      df_germline: reports/{{data_type}}/{{chain}}/{{species}}/variables/2.2-compute-antibody-codon-frequencies/antibody_germline_codon_frequencies.parquet
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.3-compute-human-genome-codon-frequencies
+    upstream: 1.1-load-human-genome-data
+    product:
+      nb: reports/notebooks/2.3-compute-human-genome-codon-frequencies.ipynb
+      df: reports/variables/2.3-compute-human-genome-codon-frequencies/human_genome_codon_frequencies.parquet
+      df_cds: reports/variables/2.3-compute-human-genome-codon-frequencies/human_genome_coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.2-compute-antibody-codon-frequencies.py
+    name: 2.4-compute-antibody-codon-frequencies-by-vaccine=[[criteria_value]]
+    upstream: 2.1-filter-antibody-data-units
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/2.4-compute-antibody-codon-frequencies-by-vaccine=[[criteria_value]].ipynb
+      df_meta_datasets_with_counts: reports/{{data_type}}/{{chain}}/{{species}}/variables/2.4-compute-antibody-codon-frequencies-by-vaccine=[[criteria_value]]/antibody_meta_datasets_with_counts_vaccine.parquet
+      df: reports/{{data_type}}/{{chain}}/{{species}}/variables/2.4-compute-antibody-codon-frequencies-by-vaccine=[[criteria_value]]/antibody_codon_frequencies_vaccine.parquet
+      df_germline: reports/{{data_type}}/{{chain}}/{{species}}/variables/2.4-compute-antibody-codon-frequencies-by-vaccine=[[criteria_value]]/antibody_germline_codon_frequencies_vaccine.parquet
+    grid:
+      criteria_value:
+        dotted_path: grid::get_antibody_grid
+        grid_type: vaccine
+        data_type: "{{data_type}}"
+        chain: "{{chain}}"
+        species: "{{species}}"
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.2-compute-antibody-codon-frequencies.py
+    name: 2.4-compute-antibody-codon-frequencies-by-disease=[[criteria_value]]
+    upstream: 2.1-filter-antibody-data-units
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/2.4-compute-antibody-codon-frequencies-by-disease=[[criteria_value]].ipynb
+      df_meta_datasets_with_counts: reports/{{data_type}}/{{chain}}/{{species}}/variables/2.4-compute-antibody-codon-frequencies-by-disease=[[criteria_value]]/antibody_meta_datasets_with_counts_disease.parquet
+      df: reports/{{data_type}}/{{chain}}/{{species}}/variables/2.4-compute-antibody-codon-frequencies-by-disease=[[criteria_value]]/antibody_codon_frequencies_disease.parquet
+      df_germline: reports/{{data_type}}/{{chain}}/{{species}}/variables/2.4-compute-antibody-codon-frequencies-by-disease=[[criteria_value]]/antibody_germline_codon_frequencies_disease.parquet
+    grid:
+      criteria_value:
+        dotted_path: grid::get_antibody_grid
+        grid_type: disease
+        data_type: "{{data_type}}"
+        chain: "{{chain}}"
+        species: "{{species}}"
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.3-compute-mouse-genome-codon-frequencies
+    upstream: 1.1-load-mouse-genome-data
+    product:
+      nb: reports/notebooks/2.3-compute-mouse-genome-codon-frequencies.ipynb
+      df: reports/variables/2.3-compute-mouse-genome-codon-frequencies/mouse_genome_codon_frequencies.parquet
+      df_cds: reports/variables/2.3-compute-mouse-genome-codon-frequencies/mouse_genome_coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.3-compute-rat-genome-codon-frequencies
+    upstream: 1.1-load-rat-genome-data
+    product:
+      nb: reports/notebooks/2.3-compute-rat-genome-codon-frequencies.ipynb
+      df: reports/variables/2.3-compute-rat-genome-codon-frequencies/rat_genome_codon_frequencies.parquet
+      df_cds: reports/variables/2.3-compute-rat-genome-codon-frequencies/rat_genome_coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.3-compute-rabbit-genome-codon-frequencies
+    upstream: 1.1-load-rabbit-genome-data
+    product:
+      nb: reports/notebooks/2.3-compute-rabbit-genome-codon-frequencies.ipynb
+      df: reports/variables/2.3-compute-rabbit-genome-codon-frequencies/rabbit_genome_codon_frequencies.parquet
+      df_cds: reports/variables/2.3-compute-rabbit-genome-codon-frequencies/rabbit_genome_coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.3-compute-rhesus-genome-codon-frequencies
+    upstream: 1.1-load-rhesus-genome-data
+    product:
+      nb: reports/notebooks/2.3-compute-rhesus-genome-codon-frequencies.ipynb
+      df: reports/variables/2.3-compute-rhesus-genome-codon-frequencies/rhesus_genome_codon_frequencies.parquet
+      df_cds: reports/variables/2.3-compute-rhesus-genome-codon-frequencies/rhesus_genome_coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.3-compute-camel-genome-codon-frequencies
+    upstream: 1.1-load-camel-genome-data
+    product:
+      nb: reports/notebooks/2.3-compute-camel-genome-codon-frequencies.ipynb
+      df: reports/variables/2.3-compute-camel-genome-codon-frequencies/camel_genome_codon_frequencies.parquet
+      df_cds: reports/variables/2.3-compute-camel-genome-codon-frequencies/camel_genome_coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.5-compute-{{species}}-protein-family-GO:0003823-codon-frequencies
+    upstream: 1.3-load-{{species}}-protein-family-GO:0003823-data
+    product:
+      nb: reports/notebooks/2.5-compute-{{species}}-protein-family-GO:0003823-codon-frequencies.ipynb
+      df: reports/variables/2.5-compute-{{species}}-protein-family-GO:0003823-codon-frequencies/codon_frequencies.parquet
+      df_cds: reports/variables/2.5-compute-{{species}}-protein-family-GO:0003823-codon-frequencies/coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.5-compute-{{species}}-protein-family-GO:0030234-codon-frequencies
+    upstream: 1.3-load-{{species}}-protein-family-GO:0030234-data
+    product:
+      nb: reports/notebooks/2.5-compute-{{species}}-protein-family-GO:0030234-codon-frequencies.ipynb
+      df: reports/variables/2.5-compute-{{species}}-protein-family-GO:0030234-codon-frequencies/codon_frequencies.parquet
+      df_cds: reports/variables/2.5-compute-{{species}}-protein-family-GO:0030234-codon-frequencies/coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.5-compute-{{species}}-protein-family-GO:0005215-codon-frequencies
+    upstream: 1.3-load-{{species}}-protein-family-GO:0005215-data
+    product:
+      nb: reports/notebooks/2.5-compute-{{species}}-protein-family-GO:0005215-codon-frequencies.ipynb
+      df: reports/variables/2.5-compute-{{species}}-protein-family-GO:0005215-codon-frequencies/codon_frequencies.parquet
+      df_cds: reports/variables/2.5-compute-{{species}}-protein-family-GO:0005215-codon-frequencies/coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.5-compute-{{species}}-protein-family-PTHR16675-codon-frequencies
+    upstream: 1.3-load-{{species}}-protein-family-PTHR16675-data
+    product:
+      nb: reports/notebooks/2.5-compute-{{species}}-protein-family-PTHR16675-codon-frequencies.ipynb
+      df: reports/variables/2.5-compute-{{species}}-protein-family-PTHR16675-codon-frequencies/codon_frequencies.parquet
+      df_cds: reports/variables/2.5-compute-{{species}}-protein-family-PTHR16675-codon-frequencies/coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.5-compute-{{species}}-protein-family-PTHR24356-codon-frequencies
+    upstream: 1.3-load-{{species}}-protein-family-PTHR24356-data
+    product:
+      nb: reports/notebooks/2.5-compute-{{species}}-protein-family-PTHR24356-codon-frequencies.ipynb
+      df: reports/variables/2.5-compute-{{species}}-protein-family-PTHR24356-codon-frequencies/codon_frequencies.parquet
+      df_cds: reports/variables/2.5-compute-{{species}}-protein-family-PTHR24356-codon-frequencies/coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.5-compute-{{species}}-protein-family-PTHR18945-codon-frequencies
+    upstream: 1.3-load-{{species}}-protein-family-PTHR18945-data
+    product:
+      nb: reports/notebooks/2.5-compute-{{species}}-protein-family-PTHR18945-codon-frequencies.ipynb
+      df: reports/variables/2.5-compute-{{species}}-protein-family-PTHR18945-codon-frequencies/codon_frequencies.parquet
+      df_cds: reports/variables/2.5-compute-{{species}}-protein-family-PTHR18945-codon-frequencies/coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.5-compute-{{species}}-protein-family-IPR007110-codon-frequencies
+    upstream: 1.3-load-{{species}}-protein-family-IPR007110-data
+    product:
+      nb: reports/notebooks/2.5-compute-{{species}}-protein-family-IPR007110-codon-frequencies.ipynb
+      df: reports/variables/2.5-compute-{{species}}-protein-family-IPR007110-codon-frequencies/codon_frequencies.parquet
+      df_cds: reports/variables/2.5-compute-{{species}}-protein-family-IPR007110-codon-frequencies/coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.5-compute-{{species}}-protein-family-IPR001650-codon-frequencies
+    upstream: 1.3-load-{{species}}-protein-family-IPR001650-data
+    product:
+      nb: reports/notebooks/2.5-compute-{{species}}-protein-family-IPR001650-codon-frequencies.ipynb
+      df: reports/variables/2.5-compute-{{species}}-protein-family-IPR001650-codon-frequencies/codon_frequencies.parquet
+      df_cds: reports/variables/2.5-compute-{{species}}-protein-family-IPR001650-codon-frequencies/coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.3-compute-other-data-codon-frequencies.py
+    name: 2.5-compute-{{species}}-protein-family-IPR000719-codon-frequencies
+    upstream: 1.3-load-{{species}}-protein-family-IPR000719-data
+    product:
+      nb: reports/notebooks/2.5-compute-{{species}}-protein-family-IPR000719-codon-frequencies.ipynb
+      df: reports/variables/2.5-compute-{{species}}-protein-family-IPR000719-codon-frequencies/codon_frequencies.parquet
+      df_cds: reports/variables/2.5-compute-{{species}}-protein-family-IPR000719-codon-frequencies/coding_sequences.parquet
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/2.6-aggregate-antibody-data-units.py
+    name: 2.6-aggregate-antibody-data-units
+    upstream: 2.1-filter-antibody-data-units
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/2.6-aggregate-antibody-data-units.ipynb
+      df_meta_datasets_with_counts: reports/{{data_type}}/{{chain}}/{{species}}/variables/2.6-aggregate-antibody-data-units/antibody_codon_counts_for_each_data_unit.parquet
+    params:
+      data_type: "{{data_type}}"
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.0-plot-antibody-vs-genome-codon-frequencies
+    upstream: ["2.2-compute-antibody-codon-frequencies", "2.3-compute-{{species}}-genome-codon-frequencies"]
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/4.0-plot-antibody-vs-genome-codon-frequencies.ipynb
+      figures: reports/{{data_type}}/{{chain}}/{{species}}/figures/4.0-plot-antibody-vs-genome-codon-frequencies
+      jsd: reports/{{data_type}}/{{chain}}/{{species}}/variables/4.0-plot-antibody-vs-genome-codon-frequencies/jsd.json
+    params:
+      data_type: "{{data_type}}"
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.0-plot-antibody-vs-germline-codon-frequencies-sample_length=[[sample_length]]-process_only_silent_mutations=[[process_only_silent_mutations]]-sequence_part=[[sequence_part]]-germline_part=[[germline_part]]-seed=[[random_seed]]
+    upstream: 2.2-compute-antibody-codon-frequencies
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/4.0-plot-antibody-vs-germline-codon-frequencies-sample_length=[[sample_length]]-process_only_silent_mutations=[[process_only_silent_mutations]]-sequence_part=[[sequence_part]]-germline_part=[[germline_part]]-seed=[[random_seed]].ipynb
+      figures: reports/{{data_type}}/{{chain}}/{{species}}/figures/4.0-plot-antibody-vs-germline-codon-frequencies-sample_length=[[sample_length]]-process_only_silent_mutations=[[process_only_silent_mutations]]-sequence_part=[[sequence_part]]-germline_part=[[germline_part]]-seed=[[random_seed]]
+      jsd: reports/{{data_type}}/{{chain}}/{{species}}/variables/4.0-plot-antibody-vs-germline-codon-frequencies-sample_length=[[sample_length]]-process_only_silent_mutations=[[process_only_silent_mutations]]-sequence_part=[[sequence_part]]-germline_part=[[germline_part]]-seed=[[random_seed]]/jsd.json
+    params:
+      data_type: "{{data_type}}"
+      chain: "{{chain}}"
+    grid:
+      sample_length: [100_000]
+      process_only_silent_mutations: [True]
+      random_seed:
+        dotted_path: grid::get_random_seed_grid
+        grid_type: codon_frequency_comparison
+      sequence_part: ["alignment_mismatches"]
+      germline_part: ["alignment_mismatches"]
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.1-plot-antibody-codon-frequencies-by-vaccine
+    upstream: [2.4-compute-antibody-codon-frequencies-by-vaccine=*]
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/4.1-plot-antibody-codon-frequencies-by-vaccine.ipynb
+      figures: reports/{{data_type}}/{{chain}}/{{species}}/figures/4.1-plot-antibody-codon-frequencies-by-vaccine
+    params:
+      data_type: "{{data_type}}"
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.1-plot-antibody-codon-frequencies-by-disease
+    upstream: [2.4-compute-antibody-codon-frequencies-by-disease=*]
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/4.1-plot-antibody-codon-frequencies-by-disease.ipynb
+      figures: reports/{{data_type}}/{{chain}}/{{species}}/figures/4.1-plot-antibody-codon-frequencies-by-disease
+    params:
+      data_type: "{{data_type}}"
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.3-plot-{{species}}-protein-family-GO:0003823-vs-genome-codon-frequencies
+    upstream: ["2.5-compute-{{species}}-protein-family-GO:0003823-codon-frequencies", "2.3-compute-{{species}}-genome-codon-frequencies"]
+    product:
+      nb: reports/notebooks/4.3-plot-{{species}}-protein-family-GO:0003823-vs-genome-codon-frequencies.ipynb
+      figures: reports/figures/4.3-plot-{{species}}-protein-family-GO:0003823-vs-genome-codon-frequencies
+      jsd: reports/variables/4.3-plot-{{species}}-protein-family-GO:0003823-vs-genome-codon-frequencies/jsd.json
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.3-plot-{{species}}-protein-family-GO:0030234-vs-genome-codon-frequencies
+    upstream: ["2.5-compute-{{species}}-protein-family-GO:0030234-codon-frequencies", "2.3-compute-{{species}}-genome-codon-frequencies"]
+    product:
+      nb: reports/notebooks/4.3-plot-{{species}}-protein-family-GO:0030234-vs-genome-codon-frequencies.ipynb
+      figures: reports/figures/4.3-plot-{{species}}-protein-family-GO:0030234-vs-genome-codon-frequencies
+      jsd: reports/variables/4.3-plot-{{species}}-protein-family-GO:0030234-vs-genome-codon-frequencies/jsd.json
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.3-plot-{{species}}-protein-family-GO:0005215-vs-genome-codon-frequencies
+    upstream: ["2.5-compute-{{species}}-protein-family-GO:0005215-codon-frequencies", "2.3-compute-{{species}}-genome-codon-frequencies"]
+    product:
+      nb: reports/notebooks/4.3-plot-{{species}}-protein-family-GO:0005215-vs-genome-codon-frequencies.ipynb
+      figures: reports/figures/4.3-plot-{{species}}-protein-family-GO:0005215-vs-genome-codon-frequencies
+      jsd: reports/variables/4.3-plot-{{species}}-protein-family-GO:0005215-vs-genome-codon-frequencies/jsd.json
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.3-plot-{{species}}-protein-family-PTHR16675-vs-genome-codon-frequencies
+    upstream: ["2.5-compute-{{species}}-protein-family-PTHR16675-codon-frequencies", "2.3-compute-{{species}}-genome-codon-frequencies"]
+    product:
+      nb: reports/notebooks/4.3-plot-{{species}}-protein-family-PTHR16675-vs-genome-codon-frequencies.ipynb
+      figures: reports/figures/4.3-plot-{{species}}-protein-family-PTHR16675-vs-genome-codon-frequencies
+      jsd: reports/variables/4.3-plot-{{species}}-protein-family-PTHR16675-vs-genome-codon-frequencies/jsd.json
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.3-plot-{{species}}-protein-family-PTHR24356-vs-genome-codon-frequencies
+    upstream: ["2.5-compute-{{species}}-protein-family-PTHR24356-codon-frequencies", "2.3-compute-{{species}}-genome-codon-frequencies"]
+    product:
+      nb: reports/notebooks/4.3-plot-{{species}}-protein-family-PTHR24356-vs-genome-codon-frequencies.ipynb
+      figures: reports/figures/4.3-plot-{{species}}-protein-family-PTHR24356-vs-genome-codon-frequencies
+      jsd: reports/variables/4.3-plot-{{species}}-protein-family-PTHR24356-vs-genome-codon-frequencies/jsd.json
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.3-plot-{{species}}-protein-family-PTHR18945-vs-genome-codon-frequencies
+    upstream: ["2.5-compute-{{species}}-protein-family-PTHR18945-codon-frequencies", "2.3-compute-{{species}}-genome-codon-frequencies"]
+    product:
+      nb: reports/notebooks/4.3-plot-{{species}}-protein-family-PTHR18945-vs-genome-codon-frequencies.ipynb
+      figures: reports/figures/4.3-plot-{{species}}-protein-family-PTHR18945-vs-genome-codon-frequencies
+      jsd: reports/variables/4.3-plot-{{species}}-protein-family-PTHR18945-vs-genome-codon-frequencies/jsd.json
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.3-plot-{{species}}-protein-family-IPR007110-vs-genome-codon-frequencies
+    upstream: ["2.5-compute-{{species}}-protein-family-IPR007110-codon-frequencies", "2.3-compute-{{species}}-genome-codon-frequencies"]
+    product:
+      nb: reports/notebooks/4.3-plot-{{species}}-protein-family-IPR007110-vs-genome-codon-frequencies.ipynb
+      figures: reports/figures/4.3-plot-{{species}}-protein-family-IPR007110-vs-genome-codon-frequencies
+      jsd: reports/variables/4.3-plot-{{species}}-protein-family-IPR007110-vs-genome-codon-frequencies/jsd.json
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.3-plot-{{species}}-protein-family-IPR001650-vs-genome-codon-frequencies
+    upstream: ["2.5-compute-{{species}}-protein-family-IPR001650-codon-frequencies", "2.3-compute-{{species}}-genome-codon-frequencies"]
+    product:
+      nb: reports/notebooks/4.3-plot-{{species}}-protein-family-IPR001650-vs-genome-codon-frequencies.ipynb
+      figures: reports/figures/4.3-plot-{{species}}-protein-family-IPR001650-vs-genome-codon-frequencies
+      jsd: reports/variables/4.3-plot-{{species}}-protein-family-IPR001650-vs-genome-codon-frequencies/jsd.json
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.0-plot-antibody-vs-other-data-codon-frequencies.py
+    name: 4.3-plot-{{species}}-protein-family-IPR000719-vs-genome-codon-frequencies
+    upstream: ["2.5-compute-{{species}}-protein-family-IPR000719-codon-frequencies", "2.3-compute-{{species}}-genome-codon-frequencies"]
+    product:
+      nb: reports/notebooks/4.3-plot-{{species}}-protein-family-IPR000719-vs-genome-codon-frequencies.ipynb
+      figures: reports/figures/4.3-plot-{{species}}-protein-family-IPR000719-vs-genome-codon-frequencies
+      jsd: reports/variables/4.3-plot-{{species}}-protein-family-IPR000719-vs-genome-codon-frequencies/jsd.json
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/4.4-plot-aggregate-jsd-values.py
+    name: 4.4-plot-aggregate-jsd-values
+    upstream: ["4.3-plot-{{species}}-protein-family-*-vs-genome-codon-frequencies", "4.0-plot-antibody-vs-genome-codon-frequencies"]
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/4.4-plot-aggregate-jsd-values.ipynb
+      figures: reports/{{data_type}}/{{chain}}/{{species}}/figures/4.4-plot-aggregate-jsd-values
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/5.0-plot-antibody-data-unit-clustering.py
+    name: 5.0-plot-antibody-data-unit-clustering-by=[[criteria_value]]
+    upstream: 2.6-aggregate-antibody-data-units
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/5.0-plot-antibody-data-unit-clustering-by=[[criteria_value]].ipynb
+      figures: reports/{{data_type}}/{{chain}}/{{species}}/figures/5.0-plot-antibody-data-unit-clustering-by=[[criteria_value]]
+    grid:
+      criteria_value: [vaccine, disease]
+    static_analysis: disable
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/6.0-plot-antibody-measure-vs-randomized-antibody-measure.py
+    name: 6.0-plot-antibody-measure-vs-randomized-antibody-measure-measure=[[measure_type]]-seed=[[random_seed]]
+    upstream: 2.1-filter-antibody-data-units
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/6.0-plot-antibody-measure-vs-randomized-antibody-measure-measure=[[measure_type]]-seed=[[random_seed]].ipynb
+      figures: reports/{{data_type}}/{{chain}}/{{species}}/figures/6.0-plot-antibody-measure-vs-randomized-antibody-measure-measure=[[measure_type]]-seed=[[random_seed]]
+      p_value: reports/{{data_type}}/{{chain}}/{{species}}/variables/6.0-plot-antibody-measure-vs-randomized-antibody-measure-measure=[[measure_type]]-seed=[[random_seed]]/p_value.json
+    params:
+      data_type: "{{data_type}}"
+    grid:
+      measure_type: [enc, dcbs]
+      random_seed:
+        dotted_path: grid::get_random_seed_grid
+        grid_type: measure_randomization
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/8.0-plot-antibody-codon-frequencies-along-positions.py
+    name: 8.0-plot-antibody-codon-frequencies-along-positions-by-[[msa_type]]-productive_complete_vdj=[[productive_complete_vdj]]-seed=[[random_seed]]
+    upstream: 2.1-filter-antibody-data-units
+    product:
+      nb: reports/{{data_type}}/{{chain}}/{{species}}/notebooks/8.0-plot-antibody-codon-frequencies-along-positions-by-[[msa_type]]-productive_complete_vdj=[[productive_complete_vdj]]-seed=[[random_seed]].ipynb
+      figures: reports/{{data_type}}/{{chain}}/{{species}}/figures/8.0-plot-antibody-codon-frequencies-along-positions-by-[[msa_type]]-productive_complete_vdj=[[productive_complete_vdj]]-seed=[[random_seed]]
+      sampled_sequences: reports/{{data_type}}/{{chain}}/{{species}}/variables/8.0-plot-antibody-codon-frequencies-along-positions-by-[[msa_type]]-productive_complete_vdj=[[productive_complete_vdj]]-seed=[[random_seed]]/sampled_sequences.fasta
+      sampled_sequences_aa: reports/{{data_type}}/{{chain}}/{{species}}/variables/8.0-plot-antibody-codon-frequencies-along-positions-by-[[msa_type]]-productive_complete_vdj=[[productive_complete_vdj]]-seed=[[random_seed]]/sampled_sequences_aa.fasta
+      aligned_sampled_sequences: reports/{{data_type}}/{{chain}}/{{species}}/variables/8.0-plot-antibody-codon-frequencies-along-positions-by-[[msa_type]]-productive_complete_vdj=[[productive_complete_vdj]]-seed=[[random_seed]]/aligned_sampled_sequences.fasta
+      aligned_sampled_sequences_aa: reports/{{data_type}}/{{chain}}/{{species}}/variables/8.0-plot-antibody-codon-frequencies-along-positions-by-[[msa_type]]-productive_complete_vdj=[[productive_complete_vdj]]-seed=[[random_seed]]/aligned_sampled_sequences_aa.fasta
+      aligned_sampled_sequences_regions: reports/{{data_type}}/{{chain}}/{{species}}/variables/8.0-plot-antibody-codon-frequencies-along-positions-by-[[msa_type]]-productive_complete_vdj=[[productive_complete_vdj]]-seed=[[random_seed]]/aligned_sampled_sequences_regions
+      aligned_sampled_sequences_aa_regions: reports/{{data_type}}/{{chain}}/{{species}}/variables/8.0-plot-antibody-codon-frequencies-along-positions-by-[[msa_type]]-productive_complete_vdj=[[productive_complete_vdj]]-seed=[[random_seed]]/aligned_sampled_sequences_aa_regions
+    params:
+      data_type: "{{data_type}}"
+    grid:
+      msa_type: [anarci]
+      random_seed:
+        dotted_path: grid::get_random_seed_grid
+        grid_type: position_analysis
+      productive_complete_vdj: [True]
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
+
+  - source: notebooks/build_partial_task_group.py
+    name: build-paper-analyses
+    upstream:
+      - 4.0-plot-antibody-vs-germline-codon-frequencies-sample_length=100000-process_only_silent_mutations=True-sequence_part=alignment_mismatches-germline_part=alignment_mismatches-seed=0
+      - 4.1-plot-antibody-codon-frequencies-by-disease
+      - 4.1-plot-antibody-codon-frequencies-by-vaccine
+      - 4.4-plot-aggregate-jsd-values
+      - 5.0-plot-antibody-data-unit-clustering-by=disease
+      - 5.0-plot-antibody-data-unit-clustering-by=vaccine
+      - 6.0-plot-antibody-measure-vs-randomized-antibody-measure-measure=dcbs-seed=1000
+      - 6.0-plot-antibody-measure-vs-randomized-antibody-measure-measure=enc-seed=1000
+      - 8.0-plot-antibody-codon-frequencies-along-positions-by-anarci-productive_complete_vdj=True-seed=1
+    product:
+      nb: reports/partial_build_groups/build-paper-analyses-data_type={{data_type}}-chain={{chain}}-species={{species}}.ipynb
+    params:
+      data_type: "{{data_type}}"
+      chain: "{{chain}}"
+      species: "{{species}}"
+    executor_params:
+      start_timeout: 300
+    on_finish: hooks.on_task_finish
+    on_failure: *task_failure_hook
